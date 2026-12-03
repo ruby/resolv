@@ -54,6 +54,19 @@ class TestResolvAddr < Test::Unit::TestCase
     end
   end
 
+  def test_hosts_name_case_insensitive
+    Tempfile.create('resolv_test_addr_') do |tmpfile|
+      tmpfile.print("10.1.2.3 MyServer db.internal\n")
+      tmpfile.close
+      hosts = Resolv::Hosts.new(tmpfile.path)
+      %w[MyServer myserver MYSERVER db.internal DB.Internal].each do |name|
+        assert_equal("10.1.2.3", hosts.getaddress(name), name)
+      end
+      assert_equal(%w[MyServer db.internal], hosts.getnames("10.1.2.3"))
+      assert_raise(Resolv::ResolvError) { hosts.getaddress("otherserver") }
+    end
+  end
+
   def test_hosts_by_command
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
