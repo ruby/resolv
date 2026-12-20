@@ -206,6 +206,7 @@ class Resolv
           File.open(@filename, 'rb') {|f|
             f.each {|line|
               line.sub!(/#.*/, '')
+              line.lstrip!
               addr, *hostnames = line.split(/\s+/)
               next unless addr
               (@addr2name[addr] ||= []).concat(hostnames)
