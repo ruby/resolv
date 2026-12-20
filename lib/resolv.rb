@@ -85,11 +85,17 @@ class Resolv
   # If +resolvers+ is not given, a hash, or +nil+, uses a Hosts resolver and
   # and a DNS resolver.  If +resolvers+ is a hash, uses the hash as
   # configuration for the DNS resolver.
+  #
+  # If +resolvers+ is not given, the +use_ipv6+ keyword sets the +use_ipv6+
+  # configuration of the DNS resolver.  It is ignored if +resolvers+ is given;
+  # pass <tt>{use_ipv6: value}</tt> as +resolvers+ instead.
 
   def initialize(resolvers=(arg_not_set = true; nil), use_ipv6: (keyword_not_set = true; nil))
     if !keyword_not_set && !arg_not_set
       warn "Support for separate use_ipv6 keyword is deprecated, as it is ignored if an argument is provided. Do not provide a positional argument if using the use_ipv6 keyword argument.", uplevel: 1
     end
+
+    resolvers = {use_ipv6: use_ipv6} if arg_not_set && !keyword_not_set
 
     @resolvers = case resolvers
     when Hash, nil
