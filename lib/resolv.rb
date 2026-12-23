@@ -209,7 +209,7 @@ class Resolv
               addr, *hostnames = line.split(/\s+/)
               next unless addr
               (@addr2name[addr] ||= []).concat(hostnames)
-              hostnames.each {|hostname| (@name2addr[hostname] ||= []) << addr}
+              hostnames.each {|hostname| (@name2addr[hostname.downcase(:ascii)] ||= []) << addr}
             }
           }
           @name2addr.each {|name, arr| arr.reverse!}
@@ -241,6 +241,7 @@ class Resolv
 
     def each_address(name, &proc)
       lazy_initialize
+      name = name.downcase(:ascii) if String === name
       @name2addr[name]&.each(&proc)
     end
 
