@@ -1839,4 +1839,55 @@ class TestResolvDNS < Test::Unit::TestCase
       end
     end
   end
+
+  def test_decode_compressed_name_suffix_cache
+    labels = 124
+    name = "\x01a" * labels + "\0"
+    prefix = "\x01b"
+    record = prefix + [0xc00c, 15, 1, 60, prefix.bytesize + 4, 10].pack("nnnNnn") + prefix + [0xc00c].pack("n")
+    count = 200
+    data = [1, 0x8180, 1, count, 0, 0].pack("n6") + name + [15, 1].pack("nn") + record * count
+
+    msg = Resolv::DNS::Message.decode(data)
+    expected_name = Resolv::DNS::Name.create("b." + "a." * labels)
+    assert_equal(count, msg.answer.size)
+    assert_equal(expected_name, msg.answer.first[0])
+    assert_equal(expected_name, msg.answer.last[2].exchange)
+
+    # Cached suffixes must still enforce the 255-octet encoded name limit.
+    long_name = "\x01a" * 125 + "\0" # 251 octets including root
+    # First record caches the suffix at offset 12 (250 bytes without root).
+    ok_rr = [0xc00c, 15, 1, 60, 4, 10, 0xc00c].pack("nnnNnnn")
+    # Second record adds a 6-byte label (1 + 5) before pointing to offset 12 -> 257 octets.
+    bad_prefix = "\x05xxxxx"
+    bad_rr = bad_prefix + [0xc00c, 15, 1, 60, 4, 10, 0xc00c].pack("nnnNnnn")
+    bad_data = [1, 0x8180, 1, 2, 0, 0].pack("n6") + long_name + [15, 1].pack("nn") + ok_rr + bad_rr
+    assert_raise_with_message(Resolv::DNS::DecodeError, /255 octets/) do
+      Resolv::DNS::Message.decode(bad_data)
+    end
+
+    # Cached suffixes must still enforce the 128 compression-pointer limit.
+    header = [1, 0x8180, 1, 2, 0, 0].pack("n6")
+    # Question name at offset 12 is "\x01a\0" (3 bytes, ends at 15), followed by QTYPE/QCLASS (4 bytes -> offset 19).
+    buf = header.dup + "\x01a\0" + [15, 1].pack("nn")
+    # Build a chain of 127 pointers starting at offset 19 pointing backward to offset 12.
+    # Each entry in the chain sits inside an MX record or padding; pack 127 chained pointers in RDATA of first record
+    # by placing them in a TXT record's RDATA and having two answer names point into the chain.
+    ptr_target = 12
+    chain = +""
+    chain_start = buf.bytesize + 2 + 10 # after 2-byte name + 10-byte RR header
+    127.times do |i|
+      chain << [0xc000 | ptr_target].pack("n")
+      ptr_target = chain_start + i * 2
+    end
+    # Answer 1: Generic RR (type 65280) whose name points to offset 12, RDATA holds the 127-pointer chain.
+    buf << [0xc00c, 65280, 1, 60, chain.bytesize].pack("nnnNn") << chain
+    # Answer 2: name points to end of chain (128 pointers total -> valid, caches suffix at ptr_target with 127 hops).
+    # Then RDATA is MX whose exchange points to Answer 2's name (129 pointers total -> must fail!).
+    ans2_name_offset = buf.bytesize
+    buf << [0xc000 | ptr_target, 15, 1, 60, 4, 10, 0xc000 | ans2_name_offset].pack("nnnNnnn")
+    assert_raise_with_message(Resolv::DNS::DecodeError, /too many compression pointers/) do
+      Resolv::DNS::Message.decode(buf)
+    end
+  end
 end
