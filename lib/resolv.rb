@@ -1812,6 +1812,7 @@ class Resolv
           @data = data
           @index = 0
           @limit = data.bytesize
+          @suffixes = {} # offset => [labels, bytesize, pointer_hops]
           yield self
         end
 
@@ -1900,6 +1901,7 @@ class Resolv
           # A pointer chain decodes to few or no labels, so the 255-octet cap
           # never bounds its work; cap the pointers followed per name too.
           pointers = 0
+          followed = {}
           while true
             raise DecodeError.new("limit exceeded") if @limit <= @index
             case @data.getbyte(@index)
@@ -1907,6 +1909,9 @@ class Resolv
               @index += 1
               if save_index
                 @index = save_index
+              end
+              followed.each do |offset, (start, size_at_offset, ptr_at_offset)|
+                @suffixes[offset] = [d[start..], size - size_at_offset, pointers - ptr_at_offset]
               end
               return d
             when 192..255
@@ -1920,6 +1925,20 @@ class Resolv
               if !save_index
                 save_index = @index
               end
+              if entry = @suffixes[idx]
+                suffix, suffix_size, suffix_pointers = entry
+                raise DecodeError.new("too many compression pointers") if pointers + suffix_pointers > 128
+                size += suffix_size
+                raise DecodeError.new("name label data exceed 255 octets") if size > 255
+                @index = save_index
+                d.concat(suffix)
+                total_pointers = pointers + suffix_pointers
+                followed.each do |offset, (start, size_at_offset, ptr_at_offset)|
+                  @suffixes[offset] = [d[start..], size - size_at_offset, total_pointers - ptr_at_offset]
+                end
+                return d
+              end
+              followed[idx] = [d.size, size, pointers]
               @index = idx
             else
               l = self.get_label
