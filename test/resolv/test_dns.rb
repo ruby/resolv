@@ -1509,7 +1509,7 @@ class TestResolvDNS < Test::Unit::TestCase
           dns = Resolv::DNS.new(nameserver_port: [[server_address, server_port]],
                                 raise_timeout_errors: true)
           begin
-            dns.timeouts = EnvUtil.apply_timeout_scale(0.5)
+            dns.timeouts = EnvUtil.apply_timeout_scale(2)
             assert_raise(Resolv::ResolvError) do
               Timeout.timeout(EnvUtil.apply_timeout_scale(10)) do
                 dns.getresources('foo.example.org', Resolv::DNS::Resource::IN::A)
